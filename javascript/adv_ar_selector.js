@@ -4,9 +4,11 @@
         zh: {
             accordion: "📐 预设分辨率与自定义比例",
             introLanguage: "界面语言",
+            tab768: "768 基准 (轻量)",
             tab1024: "1024 基准 (标准)",
             tab1280: "1280 基准 (高清)",
             tab1536: "1536 基准 (超高分)",
+            tab2048: "2048 基准 (超高清)",
             tabBaseCustom: "基准",
             tabCustom: "🔧 自定义 & 保存",
             square: "🔲 方形 (Square)",
@@ -21,9 +23,12 @@
             baseQuickFailed: "保存基础分辨率失败，请检查控制台日志。",
             baseQuickDeleteConfirm: "删除 {base} 基准快速设置？",
             baseQuickDeleteConfirmFinal: "再次确认删除 {base} 基准预设？此操作会刷新插件面板。",
+            baseQuickDeleteLabel: "删除 {base} 基准快速设置",
             customWidth: "自定义宽度",
             customHeight: "自定义高度",
             autoRatio: "自动计算比例",
+            swapDimensions: "⇄ 交换宽高",
+            applyCustomSize: "📌 应用当前尺寸",
             presetName: "预设名称 (留空则自动生成)",
             presetPlaceholder: "例如: 宽屏电影 16:9",
             savePreset: "💾 计算并保存为预设",
@@ -42,9 +47,11 @@
         en: {
             accordion: "📐 Preset Resolutions and Custom Ratios",
             introLanguage: "UI language",
+            tab768: "768 Base (Light)",
             tab1024: "1024 Base (Standard)",
             tab1280: "1280 Base (HD)",
             tab1536: "1536 Base (Ultra High)",
+            tab2048: "2048 Base (2K / UHD)",
             tabBaseCustom: "Base",
             tabCustom: "🔧 Custom & Save",
             square: "🔲 Square",
@@ -59,9 +66,12 @@
             baseQuickFailed: "Failed to save the base resolution. Check the console log.",
             baseQuickDeleteConfirm: "Delete the {base} base quick preset?",
             baseQuickDeleteConfirmFinal: "Confirm deletion of the {base} base preset? The plugin panel will refresh.",
+            baseQuickDeleteLabel: "Delete the {base} base quick preset",
             customWidth: "Custom width",
             customHeight: "Custom height",
             autoRatio: "Calculated ratio",
+            swapDimensions: "⇄ Swap W/H",
+            applyCustomSize: "📌 Apply custom size",
             presetName: "Preset name (auto-generated when empty)",
             presetPlaceholder: "Example: Cinematic 16:9",
             savePreset: "💾 Calculate and save preset",
@@ -78,7 +88,8 @@
             noteStrip: "Strip",
         },
     };
-    const BUILTIN_BASES = [1024, 1280, 1536];
+    const MAX_BASE = 16384;
+    const BUILTIN_BASES = [768, 1024, 1280, 1536, 2048];
     const BUCKETS_1024 = {
         square: [["1:1", "", [1024, 1024]]],
         landscape: [
@@ -103,6 +114,11 @@
         ],
     };
     const STATIC_SIZES = {
+        768: {
+            square: [[768, 768]],
+            landscape: [[832, 704], [896, 640], [960, 640], [1024, 576], [1088, 576], [1088, 512], [1216, 512], [1344, 448]],
+            portrait: [[704, 832], [640, 896], [640, 960], [576, 1024], [576, 1088], [512, 1088], [512, 1216], [448, 1344]],
+        },
         1024: {
             square: [[1024, 1024]],
             landscape: [[1152, 896], [1152, 832], [1216, 832], [1344, 768], [1408, 768], [1472, 704], [1536, 640], [1728, 576]],
@@ -244,7 +260,7 @@
                 if (/Portrait|竖向/.test(text)) node.textContent = t.portrait;
             });
 
-            // 翻译内置 1024/1280/1536 标签页内的按钮后缀注释
+            // 翻译内置基准标签页内的按钮后缀注释
             wrapper.querySelectorAll(".ar-button-row button").forEach(function (btn) {
                 let label = btn.textContent || "";
                 noteKeys.forEach(function (key) {
@@ -259,10 +275,14 @@
 
             wrapper.querySelectorAll("button, [role='tab']").forEach(function (tab) {
                 if (tab.children.length > 0) return;
+                if (textIs(tab, [LOCALE.zh.tab768, LOCALE.en.tab768])) tab.textContent = t.tab768;
                 if (textIs(tab, [LOCALE.zh.tab1024, LOCALE.en.tab1024])) tab.textContent = t.tab1024;
                 if (textIs(tab, [LOCALE.zh.tab1280, LOCALE.en.tab1280])) tab.textContent = t.tab1280;
                 if (textIs(tab, [LOCALE.zh.tab1536, LOCALE.en.tab1536])) tab.textContent = t.tab1536;
+                if (textIs(tab, [LOCALE.zh.tab2048, LOCALE.en.tab2048])) tab.textContent = t.tab2048;
                 if (textIs(tab, [LOCALE.zh.tabCustom, LOCALE.en.tabCustom])) tab.textContent = t.tabCustom;
+                if (textIs(tab, [LOCALE.zh.swapDimensions, LOCALE.en.swapDimensions])) tab.textContent = t.swapDimensions;
+                if (textIs(tab, [LOCALE.zh.applyCustomSize, LOCALE.en.applyCustomSize])) tab.textContent = t.applyCustomSize;
                 if (textIs(tab, [LOCALE.zh.savePreset, LOCALE.en.savePreset])) tab.textContent = t.savePreset;
                 if (textIs(tab, [LOCALE.zh.applyPreset, LOCALE.en.applyPreset])) tab.textContent = t.applyPreset;
                 if (textIs(tab, [LOCALE.zh.deletePreset, LOCALE.en.deletePreset])) tab.textContent = t.deletePreset;
@@ -331,27 +351,42 @@
             const panel = document.createElement("section");
             panel.className = "adv-ar-dynamic-base-panel";
             if (index === 0) panel.classList.add("open");
-            const header = document.createElement("button");
-            header.type = "button";
-            header.className = "adv-ar-dynamic-base-header";
-            const headerLabel = document.createElement("span");
-            headerLabel.textContent = base + " " + t.tabBaseCustom;
-            const remove = document.createElement("span");
-            remove.className = "adv-ar-base-delete-x";
-            remove.textContent = "×";
-            remove.title = template(t.baseQuickDeleteConfirm, base);
-            remove.addEventListener("click", makeDeleteHandler(manager, base), true);
-            header.append(headerLabel, remove);
+
             const body = document.createElement("div");
             body.className = "adv-ar-dynamic-base-body";
+            body.id = "adv-ar-dynamic-body-" + base + "-" + (manager.dataset.widthId || "main");
             body.append(
                 categoryBlock(manager, base, "square", t.square, t),
                 categoryBlock(manager, base, "landscape", t.landscape, t),
                 categoryBlock(manager, base, "portrait", t.portrait, t),
             );
-            header.addEventListener("click", function () {
-                panel.classList.toggle("open");
+
+            const header = document.createElement("div");
+            header.className = "adv-ar-dynamic-base-header";
+            const toggle = document.createElement("button");
+            toggle.type = "button";
+            toggle.className = "adv-ar-dynamic-base-toggle";
+            toggle.setAttribute("aria-expanded", index === 0 ? "true" : "false");
+            toggle.setAttribute("aria-controls", body.id);
+            const headerLabel = document.createElement("span");
+            headerLabel.textContent = base + " " + t.tabBaseCustom;
+            toggle.appendChild(headerLabel);
+
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "adv-ar-base-delete-x";
+            remove.textContent = "×";
+            const removeLabel = template(t.baseQuickDeleteLabel || t.baseQuickDeleteConfirm, base);
+            remove.setAttribute("aria-label", removeLabel);
+            remove.title = removeLabel;
+            remove.addEventListener("click", makeDeleteHandler(manager, base));
+
+            toggle.addEventListener("click", function () {
+                const isOpen = panel.classList.toggle("open");
+                toggle.setAttribute("aria-expanded", isOpen ? "true" : "false");
             });
+
+            header.append(toggle, remove);
             panel.append(header, body);
             container.appendChild(panel);
         });
@@ -379,7 +414,7 @@
 
         async function addBasePreset() {
             const base = Number.parseInt(input.value, 10);
-            if (!Number.isFinite(base) || base <= 0 || base % STEP !== 0) {
+            if (!Number.isFinite(base) || base < STEP || base > MAX_BASE || base % STEP !== 0) {
                 status(manager, manager.dataset.invalidMessage, true);
                 return;
             }
@@ -400,7 +435,19 @@
         }
 
         addButton.addEventListener("click", addBasePreset);
+        input.addEventListener("input", function () {
+            const raw = input.value.trim();
+            if (!raw) {
+                status(manager, "", false);
+                return;
+            }
+            const parsed = Number.parseInt(raw, 10);
+            if (Number.isFinite(parsed) && parsed >= STEP && parsed <= MAX_BASE && parsed % STEP === 0) {
+                status(manager, "", false);
+            }
+        });
         input.addEventListener("keydown", function (event) {
+            if (event.isComposing || event.keyCode === 229) return;
             if (event.key === "Enter") {
                 event.preventDefault();
                 addBasePreset();
@@ -444,9 +491,44 @@
         setupLanguageRefresh();
     }
 
+    let scanQueued = false;
+
+    function scheduleScan() {
+        if (scanQueued) return;
+        scanQueued = true;
+        const schedule = window.requestAnimationFrame || function (cb) {
+            return window.setTimeout(cb, 16);
+        };
+        schedule(function () {
+            scanQueued = false;
+            scan();
+        });
+    }
+
+    function mutationRelevant(mutations) {
+        for (let i = 0; i < mutations.length; i += 1) {
+            const added = mutations[i].addedNodes;
+            for (let j = 0; j < added.length; j += 1) {
+                const node = added[j];
+                if (!node || node.nodeType !== 1) continue;
+                if (
+                    (node.matches && node.matches(".adv-ar-base-manager, [data-adv-ar-language-refresh], .adv-res-wrapper")) ||
+                    (node.querySelector && node.querySelector(".adv-ar-base-manager, [data-adv-ar-language-refresh]"))
+                ) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     function start() {
         scan();
-        const observer = new MutationObserver(scan);
+        const observer = new MutationObserver(function (mutations) {
+            if (mutationRelevant(mutations)) {
+                scheduleScan();
+            }
+        });
         observer.observe(document.body, { childList: true, subtree: true });
     }
 

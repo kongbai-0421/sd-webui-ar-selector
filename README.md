@@ -2,17 +2,19 @@
 
 English | [中文](README_zh.md)
 
-Advanced Resolution Selector adds a compact preset-resolution and custom-bucket panel to Forge/WebUI. It places common 1024-base, 1280-base, and 1536-base aspect ratios near the generation controls and can save custom base and width/height presets.
+Advanced Resolution Selector adds a compact preset-resolution and custom-bucket panel to Forge/WebUI. It places common 768-base, 1024-base, 1280-base, 1536-base, and 2048-base aspect ratios near the generation controls and can save custom base and width/height presets.
 
 ## Features
 
 - Preset resolution buttons for square, landscape, and portrait ratios.
+- 768-base presets for lightweight fast drafts and legacy SD workflows.
 - 1024-base presets for standard SDXL/Anima-style generation.
 - 1280-base presets for quick HD bucket resolution setup.
 - 1536-base presets for high-VRAM workflows.
+- 2048-base presets for ultra-high-resolution / 2K generation.
 - Enter any base resolution divisible by 64 to generate and save a matching bucket quick-preset bar.
-- Custom base-resolution tabs include a delete `×` with a second confirmation prompt.
-- Custom width/height input with automatic ratio calculation.
+- Custom base-resolution tabs include an accessible delete `×` button with a second confirmation prompt.
+- Custom width/height input with automatic ratio calculation, one-click width/height swap, and direct apply.
 - Save, apply, and delete custom presets.
 - Presets are stored in `custom_resolutions.json` inside the extension folder.
 - Custom base resolutions are stored in `base_resolution_presets.json` inside the extension folder.
@@ -46,4 +48,4 @@ Use the **UI language** selector in the panel to switch between English and Chin
 ## Notes
 
 - The extension only writes to width/height controls; it does not change samplers, models, prompts, or generation logic.
-- Large 1536-base presets may require more VRAM.
+- Large 1536-base and 2048-base presets may require significantly more VRAM.

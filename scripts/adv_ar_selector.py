@@ -22,9 +22,11 @@ LANG = {
         "language_save_failed": "界面语言保存失败，请检查控制台日志。",
         "title": "高级分辨率与自定义桶",
         "accordion": "预设分辨率与自定义比例",
+        "tab_768": "768 基准 (轻量)",
         "tab_1024": "1024 基准 (标准)",
         "tab_1280": "1280 基准 (高清)",
         "tab_1536": "1536 基准 (超高分)",
+        "tab_2048": "2048 基准 (超高清)",
         "tab_base_custom": "基准",
         "tab_custom": "自定义 & 保存",
         "square": "方形 (Square)",
@@ -53,6 +55,8 @@ LANG = {
         "custom_width": "自定义宽度",
         "custom_height": "自定义高度",
         "auto_ratio": "自动计算比例",
+        "swap_dimensions": "⇄ 交换宽高",
+        "apply_custom_size": "📌 应用当前尺寸",
         "preset_name": "预设名称 (留空则自动生成)",
         "preset_name_placeholder": "例如: 宽屏电影 16:9",
         "save_preset": "计算并保存为预设",
@@ -66,9 +70,11 @@ LANG = {
         "language_save_failed": "Failed to save UI language. Check the console log.",
         "title": "Advanced Resolution and Custom Buckets",
         "accordion": "Preset Resolutions and Custom Ratios",
+        "tab_768": "768 Base (Light)",
         "tab_1024": "1024 Base (Standard)",
         "tab_1280": "1280 Base (HD)",
         "tab_1536": "1536 Base (Ultra High)",
+        "tab_2048": "2048 Base (2K / UHD)",
         "tab_base_custom": "Base",
         "tab_custom": "Custom & Save",
         "square": "Square",
@@ -97,6 +103,8 @@ LANG = {
         "custom_width": "Custom width",
         "custom_height": "Custom height",
         "auto_ratio": "Calculated ratio",
+        "swap_dimensions": "⇄ Swap W/H",
+        "apply_custom_size": "📌 Apply custom size",
         "preset_name": "Preset name (auto-generated when empty)",
         "preset_name_placeholder": "Example: Cinematic 16:9",
         "save_preset": "Calculate and save preset",
@@ -105,8 +113,8 @@ LANG = {
         "delete_preset": "Delete selected preset",
     },
 }
-INTRO_EN = "Quickly set common 1024/1280/1536-base resolutions, calculate custom buckets and aspect ratios, and save reusable presets."
-INTRO_ZH = "快速设置常用 1024/1280/1536 基准分辨率，计算自定义桶与比例，并保存可复用预设。"
+INTRO_EN = "Quickly set common 768/1024/1280/1536/2048-base resolutions, calculate custom buckets and aspect ratios, and save reusable presets."
+INTRO_ZH = "快速设置常用 768/1024/1280/1536/2048 基准分辨率，计算自定义桶与比例，并保存可复用预设。"
 
 
 def _language():
@@ -202,7 +210,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PRESETS_FILE = os.path.join(BASE_DIR, "custom_resolutions.json")
 BASE_PRESETS_FILE = os.path.join(BASE_DIR, "base_resolution_presets.json")
 BUCKET_STEP = 64
-BUILTIN_BASE_PRESETS = (1024, 1280, 1536)
+MAX_BASE_RESOLUTION = 16384
+BUILTIN_BASE_PRESETS = (768, 1024, 1280, 1536, 2048)
 
 CANONICAL_1024_BUCKETS = {
     "square": [("1:1", "", (1024, 1024))],
@@ -229,6 +238,11 @@ CANONICAL_1024_BUCKETS = {
 }
 
 STATIC_RESOLUTION_SIZES = {
+    768: {
+        "square": [(768, 768)],
+        "landscape": [(832, 704), (896, 640), (960, 640), (1024, 576), (1088, 576), (1088, 512), (1216, 512), (1344, 448)],
+        "portrait": [(704, 832), (640, 896), (640, 960), (576, 1024), (576, 1088), (512, 1088), (512, 1216), (448, 1344)],
+    },
     1024: {
         "square": [(1024, 1024)],
         "landscape": [(1152, 896), (1152, 832), (1216, 832), (1344, 768), (1408, 768), (1472, 704), (1536, 640), (1728, 576)],
@@ -257,9 +271,17 @@ def _valid_base_resolution(value):
         base = int(value)
     except (TypeError, ValueError):
         return None
-    if base <= 0 or base % BUCKET_STEP != 0:
+    if base < BUCKET_STEP or base > MAX_BASE_RESOLUTION or base % BUCKET_STEP != 0:
         return None
     return base
+
+
+def _atomic_write_json(path, payload):
+    target_path = Path(path)
+    tmp_path = target_path.with_suffix(target_path.suffix + ".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=4, ensure_ascii=False)
+    os.replace(tmp_path, target_path)
 
 
 def _format_bucket_label(ratio, note_key, w, h):
@@ -327,8 +349,7 @@ def save_custom_base_presets(presets):
         base = _valid_base_resolution(value)
         if base and base not in BUILTIN_BASE_PRESETS and base not in values:
             values.append(base)
-    with open(BASE_PRESETS_FILE, "w", encoding="utf-8") as f:
-        json.dump({"bases": values}, f, indent=4)
+    _atomic_write_json(BASE_PRESETS_FILE, {"bases": values})
 
 
 def all_base_presets():
@@ -388,14 +409,26 @@ def load_custom_presets():
     if os.path.exists(PRESETS_FILE):
         try:
             with open(PRESETS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                raw = json.load(f)
+            if not isinstance(raw, dict):
+                return {}
+            sanitized = {}
+            for name, pair in raw.items():
+                if not isinstance(name, str) or not isinstance(pair, (list, tuple)) or len(pair) < 2:
+                    continue
+                try:
+                    w, h = int(pair[0]), int(pair[1])
+                except (TypeError, ValueError):
+                    continue
+                if w > 0 and h > 0:
+                    sanitized[name] = [w, h]
+            return sanitized
         except Exception:
-            pass
+            logger.exception("Failed to load Advanced Resolution Selector custom presets")
     return {}
 
 def save_custom_presets(presets):
-    with open(PRESETS_FILE, "w", encoding="utf-8") as f:
-        json.dump(presets, f, indent=4)
+    _atomic_write_json(PRESETS_FILE, presets)
 
 def calculate_ratio(w, h):
     if not w or not h: return ""
@@ -407,7 +440,11 @@ def calculate_ratio(w, h):
     except Exception:
         return ""
 
-def _base_quick_manager_html(target_w=None, target_h=None):
+def _base_quick_manager_html(target_w=None, target_h=None, scope="txt2img"):
+    scope_slug = _html_attr(scope or "main")
+    input_id = f"adv-ar-base-input-{scope_slug}"
+    hint_id = f"adv-ar-base-hint-{scope_slug}"
+    status_id = f"adv-ar-base-status-{scope_slug}"
     invalid = _html_attr(_t("base_quick_invalid"))
     added = _html_attr(_t("base_quick_added"))
     failed = _html_attr(_t("base_quick_failed"))
@@ -429,13 +466,13 @@ def _base_quick_manager_html(target_w=None, target_h=None):
      data-failed-message="{failed}"
      data-delete-confirm="{confirm}"
      data-delete-confirm-final="{confirm_final}">
-    <div class="adv-ar-base-title">{_t("base_quick_title")}</div>
-    <div class="adv-ar-base-hint">{_t("base_quick_hint")}</div>
+    <label class="adv-ar-base-title" for="{input_id}">{_t("base_quick_title")}</label>
+    <div id="{hint_id}" class="adv-ar-base-hint">{_t("base_quick_hint")}</div>
     <div class="adv-ar-base-form">
-        <input class="adv-ar-base-input" type="number" min="64" step="64" placeholder="{_html_attr(_t("base_quick_placeholder"))}">
+        <input id="{input_id}" class="adv-ar-base-input" type="number" inputmode="numeric" min="{BUCKET_STEP}" max="{MAX_BASE_RESOLUTION}" step="{BUCKET_STEP}" aria-describedby="{hint_id} {status_id}" placeholder="{_html_attr(_t("base_quick_placeholder"))}">
         <button class="adv-ar-base-add" type="button">{_t("base_quick_add")}</button>
     </div>
-    <div class="adv-ar-base-status" aria-live="polite"></div>
+    <div id="{status_id}" class="adv-ar-base-status" role="status" aria-live="polite"></div>
 </div>
 """
 
@@ -471,7 +508,13 @@ class AdvancedResolutionScript(scripts.Script):
                 """辅助函数：遍历字典生成按钮并绑定点击事件"""
                 for label, (w, h) in data_dict.items():
                     btn = gr.Button(value=label, size="sm")
-                    btn.click(fn=lambda width=w, height=h: (width, height), inputs=[], outputs=[target_w, target_h])
+                    btn.click(
+                        fn=lambda width=w, height=h: (width, height),
+                        inputs=[],
+                        outputs=[target_w, target_h],
+                        queue=False,
+                        show_progress=False,
+                    )
 
             def create_resolution_tab(base, label):
                 with gr.Tab(label):
@@ -493,40 +536,66 @@ class AdvancedResolutionScript(scripts.Script):
                 with gr.Accordion("📐 " + _t("accordion"), open=False, elem_classes="adv-res-accordion"):
                     _intro_block()
                     with gr.Tabs():
-                        create_resolution_tab(1024, _t("tab_1024"))
-                        create_resolution_tab(1280, _t("tab_1280"))
-                        create_resolution_tab(1536, _t("tab_1536"))
+                        for base in BUILTIN_BASE_PRESETS:
+                            create_resolution_tab(base, _t(f"tab_{base}"))
 
                         # --- 自定义选项卡 ---
                         with gr.Tab("🔧 " + _t("tab_custom")):
-                            gr.HTML(_base_quick_manager_html(target_w, target_h))
+                            tab_scope = "img2img" if is_img2img else "txt2img"
+                            gr.HTML(_base_quick_manager_html(target_w, target_h, scope=tab_scope))
                             gr.HTML("<div class='adv-ar-dynamic-base-tabs'></div>")
                             with gr.Row():
-                                custom_w = gr.Number(label=_t("custom_width"), value=1024, precision=0)
+                                custom_w = gr.Number(label=_t("custom_width"), value=1024, precision=0, minimum=BUCKET_STEP, step=8)
                                 custom_w.do_not_save_to_config = True
-                                custom_h = gr.Number(label=_t("custom_height"), value=1024, precision=0)
+                                custom_h = gr.Number(label=_t("custom_height"), value=1024, precision=0, minimum=BUCKET_STEP, step=8)
                                 custom_h.do_not_save_to_config = True
                                 calc_ratio = gr.Textbox(label=_t("auto_ratio"), value="1:1", interactive=False)
                                 calc_ratio.do_not_save_to_config = True
-                            
+
                             with gr.Row():
-                                save_name = gr.Textbox(label=_t("preset_name"), placeholder=_t("preset_name_placeholder"))
-                                save_btn = gr.Button("💾 " + _t("save_preset"), variant="primary")
-                            
+                                save_name = gr.Textbox(label=_t("preset_name"), placeholder=_t("preset_name_placeholder"), scale=2)
+                                save_name.do_not_save_to_config = True
+                                swap_btn = gr.Button(_t("swap_dimensions"), scale=1)
+                                apply_raw_btn = gr.Button(_t("apply_custom_size"), scale=1)
+                                save_btn = gr.Button("💾 " + _t("save_preset"), variant="primary", scale=1)
+
                             with gr.Row():
                                 initial_presets = load_custom_presets()
                                 preset_choices = list(initial_presets.keys())
                                 preset_dropdown = gr.Dropdown(
-                                    label=_t("saved_presets"), 
-                                    choices=preset_choices, 
-                                    value=preset_choices[0] if preset_choices else None
+                                    label=_t("saved_presets"),
+                                    choices=preset_choices,
+                                    value=preset_choices[0] if preset_choices else None,
                                 )
+                                preset_dropdown.do_not_save_to_config = True
                                 apply_custom_btn = gr.Button("🚀 " + _t("apply_preset"))
                                 del_custom_btn = gr.Button("🗑️ " + _t("delete_preset"))
 
             # --- 事件绑定区域 ---
-            custom_w.change(fn=calculate_ratio, inputs=[custom_w, custom_h], outputs=[calc_ratio])
-            custom_h.change(fn=calculate_ratio, inputs=[custom_w, custom_h], outputs=[calc_ratio])
+            custom_w.change(fn=calculate_ratio, inputs=[custom_w, custom_h], outputs=[calc_ratio], queue=False, show_progress=False)
+            custom_h.change(fn=calculate_ratio, inputs=[custom_w, custom_h], outputs=[calc_ratio], queue=False, show_progress=False)
+
+            def swap_custom_action(w, h):
+                return h, w
+
+            swap_btn.click(fn=swap_custom_action, inputs=[custom_w, custom_h], outputs=[custom_w, custom_h], queue=False, show_progress=False)
+
+            def apply_raw_custom_action(w, h, cur_w, cur_h):
+                try:
+                    iw, ih = int(w), int(h)
+                except (TypeError, ValueError):
+                    return cur_w, cur_h
+                if iw <= 0 or ih <= 0:
+                    return cur_w, cur_h
+                return iw, ih
+
+            apply_raw_btn.click(
+                fn=apply_raw_custom_action,
+                inputs=[custom_w, custom_h, target_w, target_h],
+                outputs=[target_w, target_h],
+                queue=False,
+                show_progress=False,
+            )
 
             def save_preset_action(w, h, name):
                 presets = load_custom_presets()
@@ -534,26 +603,39 @@ class AdvancedResolutionScript(scripts.Script):
                     w, h = int(w), int(h)
                 except (TypeError, ValueError):
                     choices = list(presets.keys())
-                    return gr.update(choices=choices, value=choices[0] if choices else None)
+                    return gr.update(choices=choices, value=choices[0] if choices else None), name
                 if w <= 0 or h <= 0:
                     choices = list(presets.keys())
-                    return gr.update(choices=choices, value=choices[0] if choices else None)
+                    return gr.update(choices=choices, value=choices[0] if choices else None), name
                 ratio = calculate_ratio(w, h)
                 clean_name = (name or "").strip()
                 preset_name = clean_name if clean_name else f"{ratio} ({w}x{h})"
                 presets[preset_name] = [w, h]
                 save_custom_presets(presets)
-                return gr.update(choices=list(presets.keys()), value=preset_name)
+                return gr.update(choices=list(presets.keys()), value=preset_name), ""
 
-            save_btn.click(fn=save_preset_action, inputs=[custom_w, custom_h, save_name], outputs=[preset_dropdown])
+            save_btn.click(
+                fn=save_preset_action,
+                inputs=[custom_w, custom_h, save_name],
+                outputs=[preset_dropdown, save_name],
+                queue=False,
+                show_progress=False,
+            )
 
-            def apply_preset_action(preset_name, cur_w, cur_h):
+            def apply_preset_action(preset_name, cur_w, cur_h, cur_cw, cur_ch):
                 presets = load_custom_presets()
                 if preset_name in presets:
-                    return presets[preset_name][0], presets[preset_name][1]
-                return cur_w, cur_h
+                    pw, ph = presets[preset_name][0], presets[preset_name][1]
+                    return pw, ph, pw, ph
+                return cur_w, cur_h, cur_cw, cur_ch
 
-            apply_custom_btn.click(fn=apply_preset_action, inputs=[preset_dropdown, target_w, target_h], outputs=[target_w, target_h])
+            apply_custom_btn.click(
+                fn=apply_preset_action,
+                inputs=[preset_dropdown, target_w, target_h, custom_w, custom_h],
+                outputs=[target_w, target_h, custom_w, custom_h],
+                queue=False,
+                show_progress=False,
+            )
 
             def del_preset_action(preset_name):
                 presets = load_custom_presets()
@@ -564,4 +646,10 @@ class AdvancedResolutionScript(scripts.Script):
                 new_val = choices[0] if choices else None
                 return gr.update(choices=choices, value=new_val)
 
-            del_custom_btn.click(fn=del_preset_action, inputs=[preset_dropdown], outputs=[preset_dropdown])
+            del_custom_btn.click(
+                fn=del_preset_action,
+                inputs=[preset_dropdown],
+                outputs=[preset_dropdown],
+                queue=False,
+                show_progress=False,
+            )
